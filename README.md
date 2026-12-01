@@ -1,7 +1,10 @@
 # 跨会话对接 · 记忆生长协议
 
-> 仓库名：`agent-handoff-kit`　｜　作者：`LinYu4269`　｜　MIT
-> ![doctor](https://github.com/LinYu4269/agent-handoff-kit/actions/workflows/doctor.yml/badge.svg)
+> 仓库名：`memory-growth`　｜　作者：`LinYu4269`　｜　MIT
+> ![doctor](https://github.com/LinYu4269/memory-growth/actions/workflows/doctor.yml/badge.svg)
+
+> **先说清楚：这不是记忆插件。** 不注入记忆、不检索历史、不需要向量库、不给模型加任何能力。
+> 它只做一件事：**让 agent 把"做到哪"写成几个纯文本文件**，下次开会话它自己读回来。
 
 **一句话**：不用记得上次做到哪——它记得。下次打开会话，它知道上一次做到哪一步。
 
