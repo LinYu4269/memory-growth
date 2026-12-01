@@ -1,6 +1,7 @@
 # 跨会话对接 · 记忆生长协议
 
 > 仓库名：`agent-handoff-kit`　｜　作者：`LinYu4269`　｜　MIT
+> ![doctor](https://github.com/LinYu4269/agent-handoff-kit/actions/workflows/doctor.yml/badge.svg)
 
 **一句话**：不用记得上次做到哪——它记得。下次打开会话，它知道上一次做到哪一步。
 
