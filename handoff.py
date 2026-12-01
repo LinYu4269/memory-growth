@@ -115,38 +115,52 @@ def brief_set(values):
 
 def cmd_init(argv):
     here = "--here" in argv
-    rest = [a for a in argv if a != "--here"]
+    mini = "--mini" in argv
+    rest = [a for a in argv if a not in ("--here", "--mini")]
     target = Path(".") if here else Path(clean(rest[0]) if rest else ".")
     if target.resolve() == HERE:
         die("这就是套件目录本身。请给它一个目标目录，例如：python handoff.py init ../我的项目")
     target.mkdir(parents=True, exist_ok=True)
-    print("→ 正在把套件复制到：%s\n" % target.resolve())
-    for item in COPY_ITEMS:
-        src = HERE / item
-        if not src.exists():
-            continue
-        dst = target / item
-        if src.is_dir():
-            shutil.copytree(src, dst, dirs_exist_ok=True)
-        else:
-            shutil.copy2(src, dst)
+    print("→ 正在把%s套件复制到：%s\n" % ("【小项目版】" if mini else "", target.resolve()))
+    if mini:
+        # 小项目版：只装能立刻用起来的四件，其余一律不装
+        shutil.copy2(HERE / "AGENTS-mini.md", target / "AGENTS.md")
+        (target / "MEMORY").mkdir(exist_ok=True)
+        write_atomic(target / "MEMORY" / "BRIEF.md", BRIEF_MINI)
+        for tool in ("doctor.py", "handoff.py"):
+            shutil.copy2(HERE / tool, target / tool)
+    else:
+        for item in COPY_ITEMS:
+            src = HERE / item
+            if not src.exists():
+                continue
+            dst = target / item
+            if src.is_dir():
+                shutil.copytree(src, dst, dirs_exist_ok=True)
+            else:
+                shutil.copy2(src, dst)
     (target / LOG_DIR).mkdir(exist_ok=True)
     (target / HANDOFF_DIR).mkdir(exist_ok=True)
 
-    print("两个问题，填完就可以开始（回车＝跳过，以后再改也行）：")
-    who = ask("1/2 谁拍板（你的名字或称呼）", "我")
-    what = ask("2/2 这个项目一句话是什么", "（还没想好）")
-    for rel, pairs in (
-        (AGENTS, [("<<谁拍板>>", who), ("<<一句话>>", what), ("<<agent 的角色名>>", "经理")]),
-        (LICENSE, [("<你的名字>", who)]),
-    ):
-        p = target / rel
-        if not p.exists():
-            continue
-        t = p.read_text(encoding="utf-8")
-        for a, b in pairs:
-            t = t.replace(a, b)
-        write_atomic(p, t)
+    if mini:
+        print("装好了 4 件：AGENTS.md（给 agent 读的一页）、MEMORY/BRIEF.md、handoff.py、doctor.py")
+        print("别的都不用管——你的 agent 会按 AGENTS.md 里的『生成协议』自己长出交接件和工作日志。\n")
+    else:
+        print("两个问题，填完就可以开始（回车＝跳过，以后再改也行）：")
+    if not mini:
+        who = ask("1/2 谁拍板（你的名字或称呼）", "我")
+        what = ask("2/2 这个项目一句话是什么", "（还没想好）")
+        for rel, pairs in (
+            (AGENTS, [("<<谁拍板>>", who), ("<<一句话>>", what), ("<<agent 的角色名>>", "经理")]),
+            (LICENSE, [("<你的名字>", who)]),
+        ):
+            p = target / rel
+            if not p.exists():
+                continue
+            t = p.read_text(encoding="utf-8")
+            for a, b in pairs:
+                t = t.replace(a, b)
+            write_atomic(p, t)
     print()
     ok("建好了。下一步照着念：")
     print("    cd %s" % target)
@@ -210,7 +224,7 @@ def cmd_check(_argv):
 DRAFT_LOG = """# {d}_第N轮_{key}
 
 - 身份：第 N 轮（一句话：{now}）
-- 触发：<<这一轮是被谁/什么触发的（原话最好）>>
+- 触发：（这一轮是被谁/什么触发的？原话最好——待补）
 - 我做了什么：3–7 条，每条附【证据：文件路径或命令】；没做完写"未完成"
 - 我判错的地方：【错在哪 + 当时凭什么这么判 + 谁发现】；没有写"无"
 - 异议保留：我不同意但被否的判断 + 我当时的理由（≤1 句）+ 谁拍板的；无则"无"
@@ -230,7 +244,7 @@ DRAFT_HANDOFF = """# TO_{who}（{d}）
 ## §0 断点：上一次对话最后在谈什么
 {last}
 
-> 下一步谁开口：<<填>>
+> 下一步谁开口：（待填）
 
 ## §1 一句话现状
 {now}｜卡在：{block}｜下一步：{nxt}
@@ -239,18 +253,37 @@ DRAFT_HANDOFF = """# TO_{who}（{d}）
 ## §2 开放线程
 | # | 线程 | 状态 | 等谁 | 下一步 | 触发条件 |
 |---|---|---|---|---|---|
-| T1 | <<>> | <<>> | <<>> | <<>> | <<>> |
+| T1 | （待填） | 进行中 | （待填） | （待填） | （待填） |
 
 ## §3 闸门（不满足就停手）
-- <<治的伤：哪一次>>
+- （治的伤：哪一次——待填）
 
 ## §4 意愿
-- 想推：<<>>
-- 明确不做 / 不做现在：<<>>
-- 忌：①<<>> ②<<>>
+- 想推：（待填）
+- 明确不做 / 不做现在：（待填）
+- 忌：①（待填） ②（待填）
 
 ## 接手方第一步
 只读本文件 §0/§2 + `MEMORY/BRIEF.md` 顶部表，然后回一句"我先接 T1"。
+"""
+
+BRIEF_MINI = """# MEMORY/BRIEF.md · 活状态（只装"当下"，别往里塞历史）
+
+> 规则：**开工读、收工写**；就三行，别加长。上限 150 行。
+
+## ★ 活数字表（只信这张表）
+
+| 项 | 当前值 |
+|---|---|
+| 现在在干什么 | （还没开始） |
+| 卡在哪 / 等谁 | 无 |
+| 下一步（按序） | （待定） |
+
+## 指针
+
+- 上次交接（四句话：谈到哪 / 卡在哪 / 下一步 / 不要碰什么）→ `交接件/`
+- 这一轮做了什么、判错在哪 → `工作日志/`
+- 项目变大了、文件多到记不住 → 那时再建索引（`MOC`）与证据层（`DETAILED`）
 """
 
 COMMANDS = {"init": cmd_init, "start": cmd_start, "done": cmd_done, "check": cmd_check}

@@ -8,6 +8,7 @@
 | 路径 | 类型 | 状态 | 什么时候读 | 绝不当 |
 |---|---|---|---|---|
 | `AGENTS.md` | 契约 | 活 | 入门必读 | 状态/数字 |
+| `AGENTS-mini.md` | 契约（小项目版） | 活 | `init --mini` 时它会装成 `AGENTS.md` | 当全量版用（它没有 DETAILED/MOC 协议）|
 | `MEMORY/BRIEF.md` | 活状态 | 活 | **永远先读** | 历史 |
 | `MEMORY/DETAILED.md` | 证据 | 活 | 问"为什么/怎么算的"时 | 当前值 |
 | `MEMORY/MOC.md` | 索引 | 活 | 读完 BRIEF 立刻读 | 正文 |

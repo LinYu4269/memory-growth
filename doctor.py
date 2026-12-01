@@ -36,18 +36,20 @@ SHRINK_RATIO = 0.7          # 行数掉到 70% 以下 ⇒ BAD
 GROW_FACTOR = 2.0           # 行数翻倍以上且原文件 >20 行 ⇒ WARN
 
 REQUIRED = [
-    "README.md", "为什么.md", "AGENTS.md", "交接协议.md", "工作日志模板.md",
-    "MEMORY/BRIEF.md", "MEMORY/MOC.md", "MEMORY/DETAILED.md",
+    "MEMORY/BRIEF.md",          # 两种装法都必须有
+]
+REQUIRED_AGENT = ["AGENTS.md", "AGENTS-mini.md"]   # 二者有其一即可
+OPTIONAL = [                  # 有就检查，没有不报错（小项目版不需要）
+    "README.md", "为什么.md", "交接协议.md", "工作日志模板.md",
+    "MEMORY/MOC.md", "MEMORY/DETAILED.md",
     "失败记录.md", "免责与边界.md", "LICENSE", "handoff.py", "doctor.py",
 ]
 # 这几份是套件自身的元文件，不要求在 MOC 登记
 REGISTER_EXEMPT = {"README.md", "MEMORY/MOC.md", "免责与边界.md", "为什么.md"}
 # 这两个目录是"生成物"：每跑一次就多一份，不可能逐个登记（目录本身在 MOC 里登记了）
 REGISTER_EXEMPT_DIRS = {"工作日志", "交接件"}
-LOG_FIELDS = [
-    "身份", "触发", "我做了什么", "我判错的地方", "异议保留", "本任内没做的标准手段",
-    "我做的承诺", "决策者的重要方向", "只存在于对话的判断", "未决 / 给下一任",
-]
+CORE_LOG_FIELDS = ["我做了什么", "我判错的地方"]          # 缺了就 BAD
+FULL_LOG_FIELDS = ["异议保留", "只存在于对话的判断", "未决 / 给下一任"]  # 缺了只 WARN（小项目可省）
 
 ok, warn, bad = [], [], []
 
@@ -68,8 +70,13 @@ def check_required():
     missing = [r for r in REQUIRED if not (ROOT / r).exists()]
     if missing:
         add("bad", "缺少必需文件", ", ".join(missing))
-    else:
-        add("ok", "必需文件齐全", str(len(REQUIRED)) + " 个")
+    if not any((ROOT / a).exists() for a in REQUIRED_AGENT):
+        add("bad", "缺少 AGENTS 文件（%s 任一）" % " / ".join(REQUIRED_AGENT), "")
+    if not missing and any((ROOT / a).exists() for a in REQUIRED_AGENT):
+        add("ok", "必需文件齐全", "（%d 项 + AGENTS）" % len(REQUIRED))
+    have = [o for o in OPTIONAL if (ROOT / o).exists()]
+    if have:
+        add("ok", "可选文件在位", "%d / %d（小项目版可缺）" % (len(have), len(OPTIONAL)))
 
 
 def check_encoding():
@@ -92,7 +99,7 @@ def check_encoding():
 
 def check_moc():
     if not MOC.exists():
-        return add("bad", "MOC 不存在，无法核对登记", str(MOC))
+        return add("warn", "没有 MEMORY/MOC.md（小项目版可以不建；文件多起来再建）", "")
     text = MOC.read_text(encoding="utf-8", errors="replace")
     unregistered = []
     for p in md_files():
@@ -119,13 +126,14 @@ def check_logs():
         return add("warn", "日志目录里还没有任何日志", "")
     for p in files:
         text = p.read_text(encoding="utf-8", errors="replace")
-        missing = [f for f in LOG_FIELDS if f not in text]
+        missing = [f for f in CORE_LOG_FIELDS if f not in text]
         if missing:
             add("bad", "日志字段不全", p.name + " 缺：" + "、".join(missing))
         else:
             add("ok", "日志字段完整", p.name)
-    if any("判错的地方" in p.read_text(encoding="utf-8", errors="replace") for p in files):
-        pass
+        soft = [f for f in FULL_LOG_FIELDS if f not in text]
+        if soft:
+            add("warn", "日志可选字段缺失（小项目可省）", p.name + " 缺：" + "、".join(soft))
 
 
 def line_counts():

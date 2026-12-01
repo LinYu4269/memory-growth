@@ -11,12 +11,17 @@
 
 ## 一、装（一条命令）
 
+**两种装法，先选一种：**
+
 ```bash
-python handoff.py init ../我的项目
+python handoff.py init --mini ../我的项目    # 小项目（推荐给第一次用的人）：只装 4 件，零占位符
+python handoff.py init ../我的项目           # 标准版：多了索引/证据层/示例/失败记录
 ```
 
-它会问你两个问题（谁拍板、项目一句话），回车可以跳过。
-**已经在一个项目里？** 把 `../我的项目` 换成那个目录。
+**小项目版装完只有这 4 个东西**：`AGENTS.md`（给 agent 读的一页，里面写好了「**文件生成协议**」）、`MEMORY/BRIEF.md`、`handoff.py`、`doctor.py`。
+**你不需要自己写 BRIEF、也不是自己写日志**——你的 agent 读完 `AGENTS.md` 会**从你干的活里把它们长出来**。
+
+标准版会多问你两个问题（谁拍板、项目一句话），回车可以跳过。
 
 装完你会得到：`AGENTS.md`（给 agent 的规则）、`MEMORY/`（三层记忆）、`交接协议.md`、`工作日志模板.md`、`doctor.py`（自检）、`handoff.py`（就是它）。
 
