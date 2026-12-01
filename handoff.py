@@ -223,7 +223,7 @@ def cmd_done(argv):
     if not cur:
         die("找不到 BRIEF 的三行状态。先运行：python handoff.py start")
     who = clean(argv[0]) if argv else ask("交给谁（名字）", "下一位")
-    last = ask_text("上一句话最后在谈什么（一句话）", cur.get(FIELD_BLOCK, "未载明"))
+    last = ask_text("上一句话最后在谈什么（一句话，回车 ＝ 无）", cur.get(FIELD_BLOCK, "无"))
     HANDOFF_DIR.mkdir(exist_ok=True)
     path = HANDOFF_DIR / ("TO_%s.md" % re.sub(r"[\\/:*?\"<>|\s]+", "", who))
     if path.exists():
