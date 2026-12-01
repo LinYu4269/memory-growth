@@ -152,7 +152,6 @@ def cmd_init(argv):
         what = ask("2/2 这个项目一句话是什么", "（还没想好）")
         for rel, pairs in (
             (AGENTS, [("<<谁拍板>>", who), ("<<一句话>>", what), ("<<agent 的角色名>>", "经理")]),
-            (LICENSE, [("<你的名字>", who)]),
         ):
             p = target / rel
             if not p.exists():
@@ -161,6 +160,13 @@ def cmd_init(argv):
             for a, b in pairs:
                 t = t.replace(a, b)
             write_atomic(p, t)
+        # 版权行改成用户自己：装出来的项目归他，不继承我们的署名
+        lic = target / "LICENSE"
+        if lic.exists():
+            t = lic.read_text(encoding="utf-8")
+            t = re.sub(r"^Copyright \(c\) \d{4} .*$", "Copyright (c) %d %s" % (date.today().year, who),
+                       t, count=1, flags=re.MULTILINE)
+            write_atomic(lic, t)
     print()
     ok("建好了。下一步照着念：")
     print("    cd %s" % target)

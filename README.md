@@ -1,4 +1,6 @@
-# agent-handoff-kit
+# 跨会话对接 · 记忆生长协议
+
+> 仓库名：`agent-handoff-kit`　｜　作者：`LinYu4269`　｜　MIT
 
 **一句话**：不用记得上次做到哪——它记得。下次打开会话，它知道上一次做到哪一步。
 
@@ -91,4 +93,4 @@ python handoff.py check
 
 ## License
 
-MIT。用之前把 `LICENSE` 里的 `<你的名字>` 换成你自己（`init` 会帮你填）。
+MIT（见 `LICENSE`）。`init` 会把 `LICENSE` 的版权行改成**你自己**的名字——你装出来的项目归你，不归我。
