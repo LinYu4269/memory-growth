@@ -70,6 +70,26 @@ def write_atomic(path, text):
     tmp.replace(path)
 
 
+def looks_like_command(s):
+    """用户经常把命令或给 agent 的指令粘到"这里填一句话"里 —— 挡一下，别让它写进 BRIEF。"""
+    t = (s or "").strip().lower()
+    if not t:
+        return False
+    bad = ("python", "pip", "handoff.py", "doctor.py", "读 ", "read ", "```", "/", "\\")
+    return any(b in t for b in bad) or t.startswith(("read", "cd", "python"))
+
+
+def ask_text(prompt, default=""):
+    """要一句话，不要命令。最多重问 3 次，仍不合格就用默认值。"""
+    for _ in range(3):
+        v = ask(prompt, default)
+        if not looks_like_command(v):
+            return v
+        print("  ⚠ 这看起来是命令或指令，不是一句话。这里只填一个短语（例如「整理三月发票」）。")
+        print("    （要给 agent 的指令、要跑的命令，请在 DSH 会话或终端里用，别填在这里。）")
+    return clean(default)
+
+
 def die(msg):
     print("\n✗ " + msg)
     sys.exit(1)
@@ -181,9 +201,9 @@ def cmd_start(_argv):
         die("还没初始化。先运行：python handoff.py init ../我的项目")
     cur = brief_get()
     print("开工。三个框，填最要紧的那部分（回车＝沿用上次）：\n")
-    now = ask("这一轮你在干什么（一句话）", cur.get(FIELD_NOW, "清理待办"))
-    block = ask("卡在哪 / 等谁（没人等就回车）", cur.get(FIELD_BLOCK, "无"))
-    nxt = ask("下一步具体动作（一句话）", cur.get(FIELD_NEXT, "待定"))
+    now = ask_text("这一轮你在干什么（一句话）", cur.get(FIELD_NOW, "清理待办"))
+    block = ask_text("卡在哪 / 等谁（没人等就回车）", cur.get(FIELD_BLOCK, "无"))
+    nxt = ask_text("下一步具体动作（一句话）", cur.get(FIELD_NEXT, "待定"))
     brief_set({FIELD_NOW: now, FIELD_BLOCK: block, FIELD_NEXT: "① " + nxt})
 
     LOG_DIR.mkdir(exist_ok=True)
@@ -203,7 +223,7 @@ def cmd_done(argv):
     if not cur:
         die("找不到 BRIEF 的三行状态。先运行：python handoff.py start")
     who = clean(argv[0]) if argv else ask("交给谁（名字）", "下一位")
-    last = ask("上一句话最后在谈什么（一句话）", cur.get(FIELD_BLOCK, "未载明"))
+    last = ask_text("上一句话最后在谈什么（一句话）", cur.get(FIELD_BLOCK, "未载明"))
     HANDOFF_DIR.mkdir(exist_ok=True)
     path = HANDOFF_DIR / ("TO_%s.md" % re.sub(r"[\\/:*?\"<>|\s]+", "", who))
     if path.exists():
