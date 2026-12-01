@@ -36,12 +36,14 @@ SHRINK_RATIO = 0.7          # 行数掉到 70% 以下 ⇒ BAD
 GROW_FACTOR = 2.0           # 行数翻倍以上且原文件 >20 行 ⇒ WARN
 
 REQUIRED = [
-    "README.md", "AGENTS.md", "交接协议.md", "工作日志模板.md",
+    "README.md", "为什么.md", "AGENTS.md", "交接协议.md", "工作日志模板.md",
     "MEMORY/BRIEF.md", "MEMORY/MOC.md", "MEMORY/DETAILED.md",
-    "失败记录.md", "免责与边界.md", "LICENSE",
+    "失败记录.md", "免责与边界.md", "LICENSE", "handoff.py", "doctor.py",
 ]
 # 这几份是套件自身的元文件，不要求在 MOC 登记
-REGISTER_EXEMPT = {"README.md", "MEMORY/MOC.md", "免责与边界.md"}
+REGISTER_EXEMPT = {"README.md", "MEMORY/MOC.md", "免责与边界.md", "为什么.md"}
+# 这两个目录是"生成物"：每跑一次就多一份，不可能逐个登记（目录本身在 MOC 里登记了）
+REGISTER_EXEMPT_DIRS = {"工作日志", "交接件"}
 LOG_FIELDS = [
     "身份", "触发", "我做了什么", "我判错的地方", "异议保留", "本任内没做的标准手段",
     "我做的承诺", "决策者的重要方向", "只存在于对话的判断", "未决 / 给下一任",
@@ -96,6 +98,8 @@ def check_moc():
     for p in md_files():
         rel = p.relative_to(ROOT).as_posix()
         if rel in REGISTER_EXEMPT:
+            continue
+        if rel.split("/")[0] in REGISTER_EXEMPT_DIRS:
             continue
         if p.name in text or rel in text:
             continue

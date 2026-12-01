@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""handoff.py — 三条命令，剩下的它做。
+
+用法:
+    python handoff.py init ../我的项目      # 从零到可用（问 2 个问题）
+    python handoff.py start                 # 开工（问 2 个问题，30 秒）
+    python handoff.py done 小王             # 收工：生成交接件草稿
+    python handoff.py check                 # 自检
+
+设计原则:
+    有限输入 · 确定输出 · 可读的失败
+    只有两个问题必须由人回答：现在卡在哪 / 等谁 —— 其余全给默认值。
+"""
+import re
+import shutil
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
+HERE = Path(__file__).resolve().parent
+BRIEF = Path("MEMORY/BRIEF.md")
+AGENTS = Path("AGENTS.md")
+LICENSE = Path("LICENSE")
+LOG_DIR = Path("工作日志")
+HANDOFF_DIR = Path("交接件")
+COPY_ITEMS = [
+    "README.md", "为什么.md", "AGENTS.md", "交接协议.md", "工作日志模板.md",
+    "失败记录.md", "免责与边界.md", "LICENSE", "doctor.py", "handoff.py",
+    "MEMORY", "demo",
+]
+FIELD_NOW = "现在在干什么"
+FIELD_BLOCK = "卡在哪 / 等谁"
+FIELD_NEXT = "下一步（按序）"
+
+
+def ask(prompt, default=""):
+    """问一个问题；回车＝用默认值；控制台不支持中文输入时也退回默认值。"""
+    shown = " [%s]" % default if default else ""
+    try:
+        ans = input("%s%s: " % (prompt, shown)).strip()
+    except (EOFError, UnicodeDecodeError, OSError):
+        ans = ""
+    return clean(ans or default)
+
+
+def clean(s):
+    """去掉控制台误码产生的孤立代理字符和看不见的零宽字符（BOM/ZWSP），保证能写成 UTF-8。"""
+    s = (s or "").replace("\ufeff", "").replace("\u200b", "")
+    try:
+        return s.encode("utf-8", "replace").decode("utf-8").strip()
+    except Exception:
+        return ""
+
+
+def write_atomic(path, text):
+    """先写临时文件再替换：中途失败也不会把原文件写坏。"""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
+    tmp.replace(path)
+
+
+def die(msg):
+    print("\n✗ " + msg)
+    sys.exit(1)
+
+
+def ok(msg):
+    print("✓ " + msg)
+
+
+# --- 读写 BRIEF（只动表格里那三行的右侧单元格，别的不碰）-------------------
+
+def brief_get():
+    if not BRIEF.exists():
+        return {}
+    text = BRIEF.read_text(encoding="utf-8")
+    out = {}
+    for key in (FIELD_NOW, FIELD_BLOCK, FIELD_NEXT):
+        m = re.search(r"^\|\s*" + re.escape(key) + r"\s*\|(.*)\|\s*$", text, re.MULTILINE)
+        if m:
+            out[key] = m.group(1).strip()
+    return out
+
+
+def brief_set(values):
+    if not BRIEF.exists():
+        die("找不到 MEMORY/BRIEF.md —— 先运行：python handoff.py init")
+    text = BRIEF.read_text(encoding="utf-8")
+    hits = 0
+    for key, val in values.items():
+        if val is None:
+            continue
+        pat = re.compile(r"^(\|\s*" + re.escape(key) + r"\s*\|)(.*)(\|\s*)$", re.MULTILINE)
+        text, n = pat.subn(lambda m: m.group(1) + " " + val.strip() + " " + m.group(3), text)
+        hits += n
+    if hits < 2:  # 少于 2 行没匹配上 = 表格结构变了，宁可不写
+        die("BRIEF 的活数字表结构不对（只匹配到 %d 行），我没有改动任何内容。\n"
+            "  请手动确认 MEMORY/BRIEF.md 里有这三行：%s / %s / %s" % (hits, FIELD_NOW, FIELD_BLOCK, FIELD_NEXT))
+    if len(text) < len(BRIEF.read_text(encoding="utf-8")) * 0.5:
+        die("新内容比原文短了一半以上，像是出错了，我没有改动任何内容。")
+    write_atomic(BRIEF, text)
+    ok("BRIEF 已更新（%d 行）" % hits)
+
+
+# --- 四个命令 -------------------------------------------------------------
+
+def cmd_init(argv):
+    here = "--here" in argv
+    rest = [a for a in argv if a != "--here"]
+    target = Path(".") if here else Path(clean(rest[0]) if rest else ".")
+    if target.resolve() == HERE:
+        die("这就是套件目录本身。请给它一个目标目录，例如：python handoff.py init ../我的项目")
+    target.mkdir(parents=True, exist_ok=True)
+    print("→ 正在把套件复制到：%s\n" % target.resolve())
+    for item in COPY_ITEMS:
+        src = HERE / item
+        if not src.exists():
+            continue
+        dst = target / item
+        if src.is_dir():
+            shutil.copytree(src, dst, dirs_exist_ok=True)
+        else:
+            shutil.copy2(src, dst)
+    (target / LOG_DIR).mkdir(exist_ok=True)
+    (target / HANDOFF_DIR).mkdir(exist_ok=True)
+
+    print("两个问题，填完就可以开始（回车＝跳过，以后再改也行）：")
+    who = ask("1/2 谁拍板（你的名字或称呼）", "我")
+    what = ask("2/2 这个项目一句话是什么", "（还没想好）")
+    for rel, pairs in (
+        (AGENTS, [("<<谁拍板>>", who), ("<<一句话>>", what), ("<<agent 的角色名>>", "经理")]),
+        (LICENSE, [("<你的名字>", who)]),
+    ):
+        p = target / rel
+        if not p.exists():
+            continue
+        t = p.read_text(encoding="utf-8")
+        for a, b in pairs:
+            t = t.replace(a, b)
+        write_atomic(p, t)
+    print()
+    ok("建好了。下一步照着念：")
+    print("    cd %s" % target)
+    print("    python handoff.py start     （开工，问两个问题）")
+
+
+def cmd_start(_argv):
+    if not BRIEF.exists():
+        die("还没初始化。先运行：python handoff.py init ../我的项目")
+    cur = brief_get()
+    print("开工。三个框，填最要紧的那部分（回车＝沿用上次）：\n")
+    now = ask("这一轮你在干什么（一句话）", cur.get(FIELD_NOW, "清理待办"))
+    block = ask("卡在哪 / 等谁（没人等就回车）", cur.get(FIELD_BLOCK, "无"))
+    nxt = ask("下一步具体动作（一句话）", cur.get(FIELD_NEXT, "待定"))
+    brief_set({FIELD_NOW: now, FIELD_BLOCK: block, FIELD_NEXT: "① " + nxt})
+
+    LOG_DIR.mkdir(exist_ok=True)
+    key = re.sub(r"[\\/:*?\"<>|\s]+", "", now)[:12] or "本轮"
+    log = LOG_DIR / ("%s_%s.md" % (date.today().strftime("%Y%m%d"), key))
+    if log.exists():
+        ok("本轮日志已存在：%s（不覆盖）" % log.as_posix())
+    else:
+        log.write_text(DRAFT_LOG.format(d=date.today().isoformat(), now=now, key=key),
+                       encoding="utf-8", newline="\n")
+        ok("日志草稿：%s" % log.as_posix())
+    print("\n干完活，回来跑一行：\n    python handoff.py done <接手方名字>")
+
+
+def cmd_done(argv):
+    cur = brief_get()
+    if not cur:
+        die("找不到 BRIEF 的三行状态。先运行：python handoff.py start")
+    who = clean(argv[0]) if argv else ask("交给谁（名字）", "下一位")
+    last = ask("上一句话最后在谈什么（一句话）", cur.get(FIELD_BLOCK, "未载明"))
+    HANDOFF_DIR.mkdir(exist_ok=True)
+    path = HANDOFF_DIR / ("TO_%s.md" % re.sub(r"[\\/:*?\"<>|\s]+", "", who))
+    if path.exists():
+        path = HANDOFF_DIR / ("TO_%s_%s.md" % (re.sub(r"[\\/:*?<>|\s]+", "", who), date.today().strftime("%Y%m%d")))
+    path.write_text(DRAFT_HANDOFF.format(d=date.today().isoformat(), who=who,
+                                         now=cur.get(FIELD_NOW, "未载明"),
+                                         block=cur.get(FIELD_BLOCK, "未载明"),
+                                         nxt=cur.get(FIELD_NEXT, "未载明"),
+                                         last=last),
+                    encoding="utf-8", newline="\n")
+    ok("交接件草稿：%s" % path.as_posix())
+    print("    接着做两件事（都在这个文件里改，5 分钟）：")
+    print("      1) §2 补上「谁在等什么」   2) §4 写清「哪些线不要碰」")
+    print("\n然后自检：\n    python handoff.py check")
+
+
+def cmd_check(_argv):
+    doc = Path("doctor.py")
+    if not doc.exists():
+        die("找不到 doctor.py")
+    print("→ 跑自检…\n")
+    code = subprocess.run([sys.executable, str(doc)], cwd=".").returncode
+    print("\n%s" % ("✗ 有 BAD：照上面提示改那一行，改完再跑一次。" if code else "✓ 通过。可以交接了。"))
+    return code
+
+
+DRAFT_LOG = """# {d}_第N轮_{key}
+
+- 身份：第 N 轮（一句话：{now}）
+- 触发：<<这一轮是被谁/什么触发的（原话最好）>>
+- 我做了什么：3–7 条，每条附【证据：文件路径或命令】；没做完写"未完成"
+- 我判错的地方：【错在哪 + 当时凭什么这么判 + 谁发现】；没有写"无"
+- 异议保留：我不同意但被否的判断 + 我当时的理由（≤1 句）+ 谁拍板的；无则"无"
+- 本任内没做的标准手段：无
+- 我做的承诺：【承诺 / 到件条件（谁·什么件·到期日）/ 落点 / 下一任是否已接】；无则"无"
+- 决策者的重要方向：原话 1–3 句 + "我的解读：≤1 句"
+- 本期间阶段/口径是否变化：无
+- 只存在于对话的判断：无
+- 未决 / 给下一任：1–3 条
+- 不确定清单：未载明
+
+页脚：{d} / handoff.py 生成
+"""
+
+DRAFT_HANDOFF = """# TO_{who}（{d}）
+
+## §0 断点：上一次对话最后在谈什么
+{last}
+
+> 下一步谁开口：<<填>>
+
+## §1 一句话现状
+{now}｜卡在：{block}｜下一步：{nxt}
+（活数字只在 `MEMORY/BRIEF.md` 顶部表，这里不抄）
+
+## §2 开放线程
+| # | 线程 | 状态 | 等谁 | 下一步 | 触发条件 |
+|---|---|---|---|---|---|
+| T1 | <<>> | <<>> | <<>> | <<>> | <<>> |
+
+## §3 闸门（不满足就停手）
+- <<治的伤：哪一次>>
+
+## §4 意愿
+- 想推：<<>>
+- 明确不做 / 不做现在：<<>>
+- 忌：①<<>> ②<<>>
+
+## 接手方第一步
+只读本文件 §0/§2 + `MEMORY/BRIEF.md` 顶部表，然后回一句"我先接 T1"。
+"""
+
+COMMANDS = {"init": cmd_init, "start": cmd_start, "done": cmd_done, "check": cmd_check}
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    fn = COMMANDS.get(sys.argv[1])
+    if not fn:
+        print(__doc__)
+        return 2
+    return fn(sys.argv[2:]) or 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
