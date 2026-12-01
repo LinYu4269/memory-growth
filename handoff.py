@@ -26,6 +26,8 @@ except Exception:
     pass
 
 HERE = Path(__file__).resolve().parent
+# 套件资源所在目录：散装套件里就是脚本同级；DSH Skill 布局里在 ../assets
+KIT = HERE if (HERE / "AGENTS-mini.md").exists() else HERE.parent / "assets"
 BRIEF = Path("MEMORY/BRIEF.md")
 AGENTS = Path("AGENTS.md")
 LICENSE = Path("LICENSE")
@@ -124,11 +126,12 @@ def cmd_init(argv):
     print("→ 正在把%s套件复制到：%s\n" % ("【小项目版】" if mini else "", target.resolve()))
     if mini:
         # 小项目版：只装能立刻用起来的四件，其余一律不装
-        shutil.copy2(HERE / "AGENTS-mini.md", target / "AGENTS.md")
+        shutil.copy2(KIT / "AGENTS-mini.md", target / "AGENTS.md")
         (target / "MEMORY").mkdir(exist_ok=True)
         write_atomic(target / "MEMORY" / "BRIEF.md", BRIEF_MINI)
         for tool in ("doctor.py", "handoff.py"):
-            shutil.copy2(HERE / tool, target / tool)
+            src = HERE / tool if (HERE / tool).exists() else KIT / tool
+            shutil.copy2(src, target / tool)
     else:
         for item in COPY_ITEMS:
             src = HERE / item
@@ -217,6 +220,30 @@ def cmd_done(argv):
     print("\n然后自检：\n    python handoff.py check")
 
 
+def cmd_skill_install(argv):
+    """把本套件安装成一枚 DSH Skill：<工作区>/.dsh/skills/handoff-growth/"""
+    to = None
+    if "--to" in argv:
+        i = argv.index("--to")
+        to = Path(clean(argv[i + 1])) if len(argv) > i + 1 else None
+    root = (to if to else Path.cwd() / ".dsh" / "skills") / "handoff-growth"
+    src_skill = HERE / "skill" / "SKILL.md"
+    if not src_skill.exists():
+        die("找不到 skill/SKILL.md —— 请在套件目录里运行本命令")
+    (root / "scripts").mkdir(parents=True, exist_ok=True)
+    (root / "assets").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src_skill, root / "SKILL.md")
+    for tool in ("handoff.py", "doctor.py"):
+        shutil.copy2(HERE / tool, root / "scripts" / tool)
+    shutil.copy2(HERE / "AGENTS-mini.md", root / "assets" / "AGENTS-mini.md")
+    ok("Skill 已安装：%s" % root)
+    print("\n装完这样用（在一个项目里）：")
+    print("    python %s init --mini <项目目录>" % (root / "scripts" / "handoff.py").as_posix())
+    print("之后在 DSH 里说「继续 / 上次做到哪」就会触发这枚 skill。")
+    print("\n自检：python %s" % (root / "scripts" / "doctor.py").as_posix())
+    return 0
+
+
 def cmd_check(_argv):
     doc = Path("doctor.py")
     if not doc.exists():
@@ -292,7 +319,8 @@ BRIEF_MINI = """# MEMORY/BRIEF.md · 活状态（只装"当下"，别往里塞�
 - 项目变大了、文件多到记不住 → 那时再建索引（`MOC`）与证据层（`DETAILED`）
 """
 
-COMMANDS = {"init": cmd_init, "start": cmd_start, "done": cmd_done, "check": cmd_check}
+COMMANDS = {"init": cmd_init, "start": cmd_start, "done": cmd_done,
+            "check": cmd_check, "skill-install": cmd_skill_install}
 
 
 def main():
