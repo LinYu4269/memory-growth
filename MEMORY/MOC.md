@@ -12,6 +12,7 @@
 | `MEMORY/DETAILED.md` | 证据 | 活 | 问"为什么/怎么算的"时 | 当前值 |
 | `MEMORY/MOC.md` | 索引 | 活 | 读完 BRIEF 立刻读 | 正文 |
 | `交接协议.md` | 契约 | 活 | 写/读交接件前 | 替代交接件本身 |
+| `交接件/示例_TO_代理3.md` | 示例 | 活 | 第一次写交接件时照着填 | 当真实交接件 |
 | `工作日志模板.md` | 契约 | 活 | 写日志前 | 当证据 |
 | `工作日志/示例_工作日志.md` | 示例 | 活 | 第一次写日志时照着填 | 当真实记录 |
 | `失败记录.md` | 参考 | 活 | 现象眼熟时 | 替代核查 |
@@ -25,6 +26,7 @@
 |---|---|---|
 | `AGENTS.md` | governs | `MEMORY/*`、`交接协议.md` |
 | `MEMORY/BRIEF.md` | points-to | `MEMORY/DETAILED.md`、`MEMORY/MOC.md` |
+| `交接件/*` | orients | 下一任（读 §0/§2 就够开工） |
 | 交接件 | orients | 下一任 |
 | `工作日志/*` | narrates | `MEMORY/DETAILED.md` 的编号 |
 | `<<你的文件>>` | feeds | `<<谁>>` |
