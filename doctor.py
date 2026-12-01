@@ -81,20 +81,25 @@ def check_required():
 
 def check_encoding():
     problems = []
+    mixed = []
     for p in md_files():
         raw = read_text(p)
         rel = p.relative_to(ROOT).as_posix()
         if raw.startswith(b"\xef\xbb\xbf"):
             problems.append((rel, "UTF-8 BOM"))
-        if b"\r" in raw:
-            problems.append((rel, "含 CR（行尾不统一）"))
         if raw and not raw.endswith(b"\n"):
             problems.append((rel, "末尾缺换行"))
-    if problems:
-        for rel, why in problems:
-            add("bad", "编码/行尾问题", rel + ": " + why)
-    else:
-        add("ok", "编码与行尾干净（无 BOM / 无 CR / 末尾有换行）")
+        # 行尾：全 CRLF 或全 LF 都算合格（不同系统检出不同）；混合才报错
+        crlf = raw.count(b"\r\n")
+        lf_only = raw.count(b"\n") - crlf
+        if crlf and lf_only:
+            mixed.append((rel, "CRLF %d 行 / LF %d 行 混用" % (crlf, lf_only)))
+    for rel, why in problems:
+        add("bad", "编码/行尾问题", rel + ": " + why)
+    for rel, why in mixed:
+        add("bad", "行尾混用（同文件里 CRLF 与 LF 都有）", rel + ": " + why)
+    if not problems and not mixed:
+        add("ok", "编码与行尾干净（无 BOM / 行尾一致 / 末尾有换行）")
 
 
 def check_moc():

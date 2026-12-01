@@ -1,0 +1,7 @@
+# 统一行尾：避免 Windows 检出变成 CRLF（doctor 的行尾检查会因此报 BAD）
+* text=auto eol=lf
+
+# 脚本保持 LF 原样
+*.py   text eol=lf
+*.md   text eol=lf
+*.json text eol=lf
