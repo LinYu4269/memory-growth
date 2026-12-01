@@ -200,10 +200,10 @@ def cmd_start(_argv):
     if not BRIEF.exists():
         die("还没初始化。先运行：python handoff.py init ../我的项目")
     cur = brief_get()
-    print("开工。三个框，填最要紧的那部分（回车＝沿用上次）：\n")
-    now = ask_text("这一轮你在干什么（一句话）", cur.get(FIELD_NOW, "清理待办"))
-    block = ask_text("卡在哪 / 等谁（没人等就回车）", cur.get(FIELD_BLOCK, "无"))
-    nxt = ask_text("下一步具体动作（一句话）", cur.get(FIELD_NEXT, "待定"))
+    print("开工。三个框，填最要紧的那部分（**每一问按回车就过，等于用方括号里的默认值**）：\n")
+    now = ask_text("1/3 这一轮你在干什么（一句话）", cur.get(FIELD_NOW, "清理待办"))
+    block = ask_text("2/3 卡在哪 / 等谁（没人等 ＝ 直接回车）", cur.get(FIELD_BLOCK, "无"))
+    nxt = ask_text("3/3 下一步具体动作（一句话，回车 ＝ 待定）", cur.get(FIELD_NEXT, "待定"))
     brief_set({FIELD_NOW: now, FIELD_BLOCK: block, FIELD_NEXT: "① " + nxt})
 
     LOG_DIR.mkdir(exist_ok=True)
