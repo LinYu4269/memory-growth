@@ -74,7 +74,7 @@ SIZE_WARN = {'MANAGER_DETAILED.md': 3000, 'REVIEW_LEDGER.md': 260, '参考': 240
 BRIEF_TOPTABLE_MAX = 40      # 注入层上限：BRIEF 顶部表行数
 
 ABS_PAT = re.compile(r'零余量|只能删|不许(?!说)|一律|最后手段|永远不要|绝对不')
-NUM_PAT = re.compile(r'(\d[\d,]{1,9})\s*(条|次|页|词|行|版|家|个)')
+NUM_PAT = re.compile(r'(?<![A-Za-z0-9_])(\d[\d,]{1,9})\s*(条|次|页|词|行|版|家|个)')
 DATEISH = re.compile(r'\d{4}-\d{2}|（|\(|口径|时点|当时|存量|截至|截至')
 
 ACK_PATH = os.path.join(ROOT, '_dreams', 'ack.json')
