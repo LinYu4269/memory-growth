@@ -218,10 +218,51 @@ def cmd_start(_argv):
     print("\n干完活，回来跑一行：\n    python handoff.py done <接手方名字>")
 
 
+def _run_dream():
+    """交接前的**强制前置**：跑一次离线巩固（dream.py）。
+
+    为什么硬挂在这里（2026-12-09，外部审稿意见）：
+      把"每次交接前跑 dream"写在协议里，等于**靠人自觉**——实测共识是自觉不会发生。
+      而 `done` 是每次工作结束时**必然发生**的动作，所以挂在它是把"纸面要求"变成
+      "流程依赖"。成本几秒（纯标准库、不调模型、不联网）。
+
+    失败**不阻塞**交接（交接件仍然生成），但必须显式报出来——
+    宁可让人看见"巩固没成功"，也不要安静跳过。
+    """
+    script = HERE / "dream.py"
+    if not script.exists():
+        print("→ 离线巩固：跳过（本套件目录里没有 dream.py）")
+        return None
+    print("→ 离线巩固（dream）…")
+    try:
+        r = subprocess.run([sys.executable, str(script)], cwd=str(HERE),
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           timeout=180)
+        out = (r.stdout or b"").decode("utf-8", "replace").strip()
+        err = (r.stderr or b"").decode("utf-8", "replace").strip()
+    except Exception as e:
+        print("  ! dream 没能跑起来：%s（交接继续，但这一轮没有巩固）" % e)
+        return None
+    if r.returncode != 0:
+        print("  ! dream 返回码 %d（交接继续，但巩固没成功）" % r.returncode)
+        if err:
+            print("    " + err.splitlines()[-1][:200])
+        return None
+    print(out)
+    try:
+        last = HERE.parent / "_dreams" / "last_dream.txt"
+        last.parent.mkdir(exist_ok=True)
+        last.write_text(date.today().isoformat(), encoding="utf-8")
+    except Exception:
+        pass
+    return out
+
+
 def cmd_done(argv):
     cur = brief_get()
     if not cur:
         die("找不到 BRIEF 的三行状态。先运行：python handoff.py start")
+    _run_dream()
     who = clean(argv[0]) if argv else ask("交给谁（名字）", "下一位")
     last = ask_text("上一句话最后在谈什么（一句话，回车 ＝ 无）", cur.get(FIELD_BLOCK, "无"))
     HANDOFF_DIR.mkdir(exist_ok=True)

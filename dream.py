@@ -1,14 +1,37 @@
 # -*- coding: utf-8 -*-
 """dream.py — 离线巩固例程（mini-dreaming）
 
-设计原则（照 Anthropic《The components of agent memory》2026-11-06 的实测结论）：
-  1. **只生成候选，不裁决**。固定规则判断"什么值得记"会削弱效果（他们实测：
-     写死"只记录失败"使 Opus 5 的增益 −0.234、Opus 4.7 −0.150）。
-     本脚本因此**不修改任何文件**，只产出一份候选清单，由人或 agent 审后**加注**。
-  2. **拿原始日志当真值**。所有判定都回到 `MANAGER_DETAILED.md` / 台账的**原句**，
-     不基于摘要，避免"记忆里的记忆"。
-  3. **只加注，不改写**。与项目的"历史是资产"纪律一致：发现过期的处理方式是
-     `★ <日期> 追加：已失效…`，不是删除。
+设计原则（**2026-12-09 经外部审稿更正后重写**）：
+
+  0. **先分清"借了机制"和"借了个词"**（原来含糊，外审直接点破）：
+     | 检测器 | 与 Anthropic 那篇的关系 |
+     |---|---|
+     | D1 近重复段 | **真对应**——对应 dreaming 的"合并重复"，但只是其中一个子动作 |
+     | D4 体量/注入层上限 | **真对应**——对应 injected context 必须是"一小层" |
+     | D6 跨层溯源 | **弱实现**——对应"用 transcript 校验 memory notes"，但只查
+     |             | "注入层的数字在下层能不能找到"，**不是语义校验，也不触发重写** |
+     | D2 绝对句 / D3 数字缺口径 / D5 索引登记 | **与那篇无关**，是我们自己制度的合规检查，
+     |                     | **不许当"借鉴博客"讲** |
+     ⇒ 原来文件头那句"拿原始日志当真值"是**过度声称**：那篇文章的机制是
+       **跨层纠错并重写**（用 transcript 发现笔记错了 → 改掉），
+       我们做的是**单层模式检测**。此句已降级，勿再引用旧版。
+
+  1. **只生成候选，不裁决**。固定规则判断"什么值得记"会削弱效果（那篇实测：
+     写死"只记录失败"使 Opus 5 增益 −0.234、Opus 4.7 −0.150）。
+     本脚本因此**不修改任何记忆文件**，只产出一份候选清单，由人或 agent 审后**加注**。
+     ⚠️ 注意一个**自反批评**（外审提出，成立）：我们一边引用"固定规则会削弱效果"，
+     一边又用 D2/D3/D5 这三套固定规则去"落实"它。回应是——那三条是**制度合规检查**
+     （规则过期/数字口径/索引登记），不是"什么值得记"的显著性判断；
+     但**显著性判断这一层我们确实一直缺**，所以才有 D7。
+
+  2. **D7 是"预测"，不是"检测"**。那篇文章把记忆定义成
+     "对下一次会话需要什么的预测"。脚本无法替 agent 做这个预测（那正是它的论点），
+     因此 D7 只**强制提问**：下一任第一分钟最需要知道哪三行？并列出候选素材。
+     **答案必须改 BRIEF，不是写进报告。**
+
+  3. **不重写任何记忆**。发现过期的处理方式是 `★ <日期> 追加：已失效…`，不是删除。
+     这一条与那篇不同（它的 dreaming 会重写 memory store）——因为我们要让论文里每个数字
+     可追溯"当时为什么这么写"。**借机制，不借写入方式。**
 
 输出：`工作区根/_dreams/dream_<YYYYMMDD>.md`（候选清单）
 用法：
@@ -222,6 +245,47 @@ def main():
                 d5.append(f)
     stat.append('D5 未在 MOC 登记的参考页：%d 个' % len(d5))
 
+    # ---------- D6 跨层溯源：BRIEF 里的数字，能不能在 DETAILED 找到出处 ----------
+    # 这是补外审指出的最大缺口：原来 dream.py 只做"单层模式检测"，
+    # 没有"用下层（transcript）校验上层（注入层）的陈述"。此检测器做最便宜的那一版。
+    d6 = []
+    try:
+        brief_txt = read(TARGETS[0])
+        detail_txt = normalize(read(os.path.join(CAIL, 'MANAGER_DETAILED.md')))
+        ledger_txt = normalize(read(os.path.join(CAIL, 'REVIEW_LEDGER.md')))
+        pool_txt = detail_txt + ledger_txt
+        seen_tok = set()
+        for m in re.finditer(r'(\d[\d,]{2,})\s*(词|条|行|页|次|版|个|%)?', brief_txt):
+            tok = m.group(1)
+            if tok in seen_tok:
+                continue
+            seen_tok.add(tok)
+            if normalize(tok) not in pool_txt:
+                ctx = brief_txt[max(0, m.start() - 45):m.end() + 30].replace('\n', ' ')
+                d6.append((tok, ctx.strip()[:110]))
+    except Exception as e:
+        d6.append(('读取失败', str(e)[:80]))
+    stat.append('D6 BRIEF 数字在下层找不到出处：%d 个（**跨层校验**，必须人判）' % len(d6))
+
+    # ---------- D7 晋升（必须由 agent 回答，脚本不替它猜） ----------
+    # 外审指出：我们做了"检测"，没做"预测"——没有环节要求回答
+    # "下一次会话开始的那一刻，最需要知道的是什么"，据此决定晋升什么进注入层。
+    # 这一项无法机械化（那正是博客的论点），所以脚本只**强制提问**并列出候选素材。
+    promo = []
+    try:
+        recent = []
+        det_lines = lines_of(os.path.join(CAIL, 'MANAGER_DETAILED.md'))
+        for i, ln in enumerate(det_lines, 1):
+            if '★' in ln and len(ln.strip()) > 20:
+                recent.append((i, ln.strip()[:150]))
+        brief_txt2 = read(TARGETS[0])
+        for i, ln in recent[-40:]:
+            head = ln[:28]
+            if head and head not in brief_txt2:
+                promo.append((i, ln))
+    except Exception:
+        pass
+
     # ---------- 写报告 ----------
     today = datetime.date.today().strftime('%Y%m%d')
     outdir = os.path.join(ROOT, '_dreams')
@@ -270,6 +334,30 @@ def main():
         for f in d5[:limit]:
             w.append('- `参考/%s`' % f)
         w.append('')
+
+    if d6:
+        w.append('## D6 跨层溯源（**注入层 → 原始日志**：BRIEF 里的数字在下层找不到出处）\n')
+        w.append('> 这是"拿原始日志当真值校验上层记忆"的最便宜版本。'
+                 '命中的**不一定是错的**——也可能是下层本就不必写这个数；但每一条都要人判一次。\n')
+        for tok, ctx in d6[:limit]:
+            w.append('- **%s** —— %s' % (tok, ctx))
+        w.append('')
+
+    w.append('## D7 晋升工作表（**必须由 agent 亲手回答，脚本不代猜**）\n')
+    w.append('> 外审意见：我们只做了"检测"，没做"预测"——没有任何环节要求回答')
+    w.append('> **"下一次会话开始的那一刻，最需要知道的是什么"**，并据此决定晋升什么进注入层（BRIEF）。\n')
+    w.append('**请回答这三问，答案直接改 `MANAGER_BRIEF.md`（不是写在这里）：**\n')
+    w.append('1. 下一任**第一分钟**最需要知道的是哪 **3 行**？现在它在 BRIEF 里吗？不在 ⇒ 晋升进去。')
+    w.append('2. BRIEF 顶部表里有哪些行**已经不再影响任何现行决定**？⇒ 降级/删除（只留指针）。')
+    w.append('3. 这一轮里哪个判断**只存在于对话、不在任何文件里**？⇒ 落盘。\n')
+    if promo:
+        w.append('**候选素材（DETAILED 里带 ★ 且 BRIEF 未提及的近期条目，共 %d 条，列前 %d）：**\n'
+                 % (len(promo), min(limit, len(promo))))
+        for i, ln in promo[-limit:]:
+            w.append('- `DETAILED:%d` %s' % (i, ln))
+        w.append('')
+    else:
+        w.append('（DETAILED 里没有"带 ★ 且 BRIEF 未提及"的条目）\n')
 
     io.open(out, 'w', encoding='utf-8').write('\n'.join(w) + '\n')
     print('dream -> %s' % out)
