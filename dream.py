@@ -192,18 +192,37 @@ def main():
     stat.append('D2 绝对句：%d 处' % len(d2))
 
     # ---------- D3 数字缺口径 ----------
+    # 2026-12-09 两次修正，记录在此以免后人重踩：
+    #   ① 原版只看同行 ±40 字符 → 把"日期写在小节标题里"的条目全报成缺口径（155 条）。
+    #   ② 加了小节标题日期过滤后仍有 48 条，绝大多数是**表格单元格里的计数**
+    #      （`52 条 subtype`、`87 条 noop`）。它们已经点名了自己在数什么 ⇒ **那本身就是口径**。
+    #   ⇒ **"口径"≠"附近有日期"**。口径可以是"在数什么东西 / 哪个版本 / 哪一轮"。
+    #   ⇒ 因此把 D3 的射程缩到**注入层与制度文件**（那几个文件里的裸数字才会误导人）；
+    #      DETAILED／台账是证据日志，数字天然挂在带日期的小节下，不扫。
+    HEAD_PAT = re.compile(r'^#{1,4}\s|^\*\*[★\s]*[0-9]{1,2}-[0-9]{1,2}|^### ')
+    SECTION_DATE = re.compile(r'[0-9]{1,2}-[0-9]{1,2}|[0-9]{4}-[0-9]{2}|11-[0-9]{2}|12-[0-9]{2}')
+    D3_NAMES = ('MANAGER_BRIEF.md', 'AGENTS.md', 'MOC.md', 'TO_MANAGER_11.md',
+                'README.md', '素材索引.md', '长期目标与选题口径.md')
+    D3_TARGETS = [p for p in TARGETS if os.path.basename(p) in D3_NAMES]
     d3 = []
-    for p in TARGETS:
+    for p in D3_TARGETS:
+        cur_head = ''
         for i, ln in enumerate(lines_of(p), 1):
+            if HEAD_PAT.match(ln):
+                cur_head = ln.strip()[:90]
             for m in NUM_PAT.finditer(ln):
                 s, e = m.start(), m.end()
                 ctx = ln[max(0, s - 40):min(len(ln), e + 40)]
-                if not DATEISH.search(ctx):
-                    if ack_skip('D3', ln.strip()):
-                        break
-                    d3.append((os.path.basename(p), i, m.group(0).strip(), ln.strip()[:100], cid(ln.strip())))
+                if DATEISH.search(ctx):
+                    continue
+                if cur_head and SECTION_DATE.search(cur_head):
+                    continue
+                if ack_skip('D3', ln.strip()):
                     break
-    stat.append('D3 数字缺口径：%d 处（噪声高，只作候选）' % len(d3))
+                d3.append((os.path.basename(p), i, m.group(0).strip(), ln.strip()[:100], cid(ln.strip()),
+                           cur_head))
+                break
+    stat.append('D3 注入层/制度文件里的裸数字：%d 处（射程已收窄，见脚本注释）' % len(d3))
 
     # ---------- D4 体量与注入层 ----------
     d4 = []
@@ -321,8 +340,10 @@ def main():
     if d3:
         w.append('## D3 数字缺口径（候选，噪声高）\n')
         w.append('> 判断标准：这个数字**有没有写明"什么口径、什么时候的"**。写着的不动。\n')
-        for fa, i, tok, ln, k in d3[:limit]:
+        for fa, i, tok, ln, k, head in d3[:limit]:
             w.append('- `%s:%d` `id=%s` **%s** — %s' % (fa, i, k, tok, ln))
+            if head:
+                w.append('    - 所在小节：%s' % head)
         w.append('')
     if d4:
         w.append('## D4 体量与注入层\n')
