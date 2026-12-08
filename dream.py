@@ -250,6 +250,19 @@ def main():
             break
     if top > BRIEF_TOPTABLE_MAX:
         d4.append(('MANAGER_BRIEF.md', '顶部表 %d 行' % top, '注入层上限 %d → 该瘦身（超出的上移、只留指针）' % BRIEF_TOPTABLE_MAX))
+    # 表征/语料比（12-09 加，依据：那篇文章 Figure 12 —— wiki 长到语料的 1.77 倍，等于没抽象）
+    try:
+        ref_bytes = sum(os.path.getsize(os.path.join(REF_DIR, f))
+                        for f in os.listdir(REF_DIR) if f.endswith('.md'))
+        det_bytes = os.path.getsize(os.path.join(CAIL, 'MANAGER_DETAILED.md'))
+        ratio = ref_bytes / float(det_bytes) if det_bytes else 0
+        if ratio > 1.0:
+            d4.append(('参考/ 表征层', '%.2f× DETAILED' % ratio,
+                       '表征比语料还大 ⇒ 没抽象（他们 1.77× 翻车）；该合并/删冗余'))
+        stat.append('表征/语料比：参考/ %d KB ÷ DETAILED %d KB = **%.2f×**（>1.0 会告警）'
+                    % (ref_bytes / 1024, det_bytes / 1024, ratio))
+    except Exception:
+        pass
     stat.append('D4 体量告警：%d 条（BRIEF 顶部表 %d 行 / 上限 %d）' % (len(d4), top, BRIEF_TOPTABLE_MAX))
 
     # ---------- D5 未登记的参考页 ----------
@@ -263,6 +276,34 @@ def main():
             if stem not in moc:
                 d5.append(f)
     stat.append('D5 未在 MOC 登记的参考页：%d 个' % len(d5))
+
+    # ---------- D8 跨会话模式发现（12-09 加） ----------
+    # 依据：那篇文章第 18 页 ——「只在单个会话里写笔记，看不到跨会话的共同错误；
+    #       dreaming 能跨多个会话找共同模式」。我们的 dream.py 原来只看**当次快照**，
+    #       等于每轮从零开始。D8 读历次报告，找出**反复出现**的同一类候选。
+    d8 = []
+    try:
+        dream_dir = os.path.join(ROOT, '_dreams')
+        today_name = 'dream_%s.md' % datetime.date.today().strftime('%Y%m%d')
+        hist = sorted(f for f in os.listdir(dream_dir)
+                      if f.startswith('dream_') and f.endswith('.md') and f != today_name)
+        from collections import Counter
+        cnt = Counter()
+        sample = {}
+        for f in hist[-8:]:                     # 只看最近 8 份，避免越跑越慢
+            for ln in lines_of(os.path.join(dream_dir, f)):
+                m = re.match(r'^- `([^`:]+):\d+`(?: `id=\w{12}`)? \*\*(.+?)\*\*', ln)
+                if m:
+                    key = (m.group(1), m.group(2))
+                    cnt[key] += 1
+                    sample.setdefault(key, ln.strip()[:110])
+        d8 = [(k, c, sample[k]) for k, c in cnt.items() if c >= 2]
+        d8.sort(key=lambda x: -x[1])
+    except Exception as e:
+        d8 = [(('读取失败', str(e)[:50]), 0, '')]
+    stat.append('D8 跨会话反复出现的候选：%d 类（历史报告 %d 份）'
+                % (len(d8), len([f for f in os.listdir(os.path.join(ROOT, '_dreams'))
+                                 if f.startswith('dream_') and f.endswith('.md')])))
 
     # ---------- D6 跨层溯源：BRIEF 里的数字，能不能在 DETAILED 找到出处 ----------
     # 这是补外审指出的最大缺口：原来 dream.py 只做"单层模式检测"，
@@ -354,6 +395,15 @@ def main():
         w.append('## D5 未在 MOC 登记的参考页（项目规矩：未登记 = 未创建）\n')
         for f in d5[:limit]:
             w.append('- `参考/%s`' % f)
+        w.append('')
+
+    if d8:
+        w.append('## D8 跨会话反复出现的候选（**这些才是系统性问题，不是一次性噪音**）\n')
+        w.append('> 依据：那篇文章第 18 页——只在单次会话里看，看不见跨会话的共同错误；'
+                 'dreaming 能跨多个会话找共同模式。下面每一类都在**≥2 份历史报告**里出现过。\n')
+        for (fa, tok), c, sm in d8[:limit]:
+            w.append('- **%s ×%d 次**（`%s`）' % (tok, c, fa))
+            w.append('    - 样例：%s' % sm)
         w.append('')
 
     if d6:
