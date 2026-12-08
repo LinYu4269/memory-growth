@@ -53,21 +53,79 @@
 """
 import os, re, sys, io, json, hashlib, datetime, itertools
 
-ROOT = r'C:\Users\33087\harness-workspace'
-CAIL = os.path.join(ROOT, 'cail2026')
+# ---------------------------------------------------------------------------
+# 路径配置（2026-12-09 改为可移植）
+#
+# 原来这里写死了作者本机的绝对路径 ⇒ 别人 clone 下来**一行都跑不了**，
+# 而那正是本仓库 `失败记录` 第 11 条承认过的罪（"卖的工具自己没用过"）。
+#
+# 现在的优先级（从高到低）：
+#   1. 命令行  --root <路径>
+#   2. 环境变量 DREAM_ROOT
+#   3. 本脚本旁边的 dream.json（内容 {"root": "...", "targets": [...], "ref_dir": "..."}）
+#   4. 当前工作目录（cwd）
+#
+# 默认扫描的是**本套件自己的布局**（AGENTS.md / MEMORY/*.md / 交接协议.md / 工作日志/），
+# 所以在一个刚 `init` 出来的项目里，直接 `python dream.py` 就能跑。
+# ---------------------------------------------------------------------------
 
-TARGETS = [
-    os.path.join(CAIL, 'MANAGER_BRIEF.md'),
-    os.path.join(CAIL, 'MANAGER_DETAILED.md'),
-    os.path.join(CAIL, 'REVIEW_LEDGER.md'),
-    os.path.join(CAIL, 'MOC.md'),
-    os.path.join(CAIL, 'AGENTS.md'),
-    os.path.join(CAIL, 'TO_MANAGER_11.md'),
-    os.path.join(ROOT, 'README.md'),
-    os.path.join(ROOT, '素材索引.md'),
-    os.path.join(ROOT, '长期目标与选题口径.md'),
+HERE = os.path.dirname(os.path.abspath(__file__))
+CFG_PATH = os.path.join(HERE, 'dream.json')
+
+
+def _load_cfg():
+    """读 dream.json。**读不了要吭声**——静默退回默认值会让人以为配置生效了。"""
+    if not os.path.exists(CFG_PATH):
+        return {}
+    for enc in ('utf-8-sig', 'utf-8', 'gbk'):
+        try:
+            with io.open(CFG_PATH, encoding=enc) as f:
+                d = json.load(f)
+            if not isinstance(d, dict):
+                print('WARN dream.json 不是对象，已忽略')
+                return {}
+            return d
+        except Exception as e:
+            last = e
+            continue
+    print('WARN dream.json 读不了（%s），按默认布局跑' % last)
+    return {}
+
+
+def _arg_root():
+    if '--root' in sys.argv:
+        i = sys.argv.index('--root')
+        if i + 1 < len(sys.argv):
+            return os.path.abspath(sys.argv[i + 1])
+        print('WARN --root 后面没给路径，忽略')
+    return None
+
+
+_CFG = _load_cfg()
+ROOT = _arg_root() or os.environ.get('DREAM_ROOT') or _CFG.get('root') or os.getcwd()
+ROOT = os.path.abspath(ROOT)
+
+# 项目根（铺开布局里它可能是子目录）。默认＝ROOT。
+CAIL = os.path.abspath(_CFG.get('project') or ROOT)
+
+# 默认目标：**本套件自己的布局**（刚 init 出来的项目就有这些）
+_DEFAULT_TARGETS = [
+    'AGENTS.md',
+    'MEMORY/BRIEF.md',
+    'MEMORY/DETAILED.md',
+    'MEMORY/MOC.md',
+    '交接协议.md',
+    'README.md',
 ]
-REF_DIR = os.path.join(CAIL, '参考')
+
+_cfg_targets = _CFG.get('targets')
+if _cfg_targets:
+    TARGETS = [p if os.path.isabs(p) else os.path.join(ROOT, p) for p in _cfg_targets]
+else:
+    TARGETS = [os.path.join(ROOT, p) for p in _DEFAULT_TARGETS]
+
+REF_DIR = os.path.join(CAIL, _CFG.get('ref_dir') or '参考')
+
 
 # 体量阈值（超过就提示"该上移/该合并"，不是硬错）
 SIZE_WARN = {'MANAGER_DETAILED.md': 3000, 'REVIEW_LEDGER.md': 260, '参考': 240}
@@ -141,9 +199,11 @@ def main():
     limit = 20
     if '--limit' in sys.argv:
         limit = int(sys.argv[sys.argv.index('--limit') + 1])
-    if '--limit' in sys.argv and len(sys.argv) > sys.argv.index('--limit') + 1:
-        pass
-    limit = 20 if '--limit' not in sys.argv else int(sys.argv[sys.argv.index('--limit') + 1])
+
+    # 12-09 修：新项目里还没有 _dreams/，下面 D8 那句 os.listdir 会直接崩。
+    # 这个 bug 只在"拿一个刚 init 出来的项目跑"时才出现——**给新用户跑一次才能发现**。
+    # 教训：可移植性不是"把路径改成变量"，是"在一台干净的布局上真的跑一遍"。
+    os.makedirs(os.path.join(ROOT, '_dreams'), exist_ok=True)
 
     rep = []
     stat = []
