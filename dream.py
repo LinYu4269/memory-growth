@@ -30,7 +30,7 @@
      **答案必须改 BRIEF，不是写进报告。**
 
   3. **不重写任何记忆**。发现过期的处理方式是 `★ <日期> 追加：已失效…`，不是删除。
-     这一条与那篇不同（它的 dreaming 会重写 memory store）——因为我们要让论文里每个数字
+     这一条与那篇不同（它的 dreaming 会重写 memory store）——因为我们要求每个数字都能溯源到原始记录
      可追溯"当时为什么这么写"。**借机制，不借写入方式。**
 
 输出：`工作区根/_dreams/dream_<YYYYMMDD>.md`（候选清单）
@@ -106,7 +106,7 @@ ROOT = _arg_root() or os.environ.get('DREAM_ROOT') or _CFG.get('root') or os.get
 ROOT = os.path.abspath(ROOT)
 
 # 项目根（铺开布局里它可能是子目录）。默认＝ROOT。
-CAIL = os.path.abspath(_CFG.get('project') or ROOT)
+PROJ = os.path.abspath(_CFG.get('project') or ROOT)
 
 # 默认目标：**本套件自己的布局**（刚 init 出来的项目就有这些）
 _DEFAULT_TARGETS = [
@@ -124,7 +124,7 @@ if _cfg_targets:
 else:
     TARGETS = [os.path.join(ROOT, p) for p in _DEFAULT_TARGETS]
 
-REF_DIR = os.path.join(CAIL, _CFG.get('ref_dir') or '参考')
+REF_DIR = os.path.join(PROJ, _CFG.get('ref_dir') or '参考')
 
 
 # 体量阈值（超过就提示"该上移/该合并"，不是硬错）
@@ -314,7 +314,7 @@ def main():
     try:
         ref_bytes = sum(os.path.getsize(os.path.join(REF_DIR, f))
                         for f in os.listdir(REF_DIR) if f.endswith('.md'))
-        det_bytes = os.path.getsize(os.path.join(CAIL, 'MANAGER_DETAILED.md'))
+        det_bytes = os.path.getsize(os.path.join(PROJ, 'MANAGER_DETAILED.md'))
         ratio = ref_bytes / float(det_bytes) if det_bytes else 0
         if ratio > 1.0:
             d4.append(('参考/ 表征层', '%.2f× DETAILED' % ratio,
@@ -326,7 +326,7 @@ def main():
     stat.append('D4 体量告警：%d 条（BRIEF 顶部表 %d 行 / 上限 %d）' % (len(d4), top, BRIEF_TOPTABLE_MAX))
 
     # ---------- D5 未登记的参考页 ----------
-    moc = read(os.path.join(CAIL, 'MOC.md'))
+    moc = read(os.path.join(PROJ, 'MOC.md'))
     d5 = []
     if os.path.isdir(REF_DIR):
         for f in sorted(os.listdir(REF_DIR)):
@@ -371,8 +371,8 @@ def main():
     d6 = []
     try:
         brief_txt = read(TARGETS[0])
-        detail_txt = normalize(read(os.path.join(CAIL, 'MANAGER_DETAILED.md')))
-        ledger_txt = normalize(read(os.path.join(CAIL, 'REVIEW_LEDGER.md')))
+        detail_txt = normalize(read(os.path.join(PROJ, 'MANAGER_DETAILED.md')))
+        ledger_txt = normalize(read(os.path.join(PROJ, 'REVIEW_LEDGER.md')))
         pool_txt = detail_txt + ledger_txt
         seen_tok = set()
         for m in re.finditer(r'(\d[\d,]{2,})\s*(词|条|行|页|次|版|个|%)?', brief_txt):
@@ -394,7 +394,7 @@ def main():
     promo = []
     try:
         recent = []
-        det_lines = lines_of(os.path.join(CAIL, 'MANAGER_DETAILED.md'))
+        det_lines = lines_of(os.path.join(PROJ, 'MANAGER_DETAILED.md'))
         for i, ln in enumerate(det_lines, 1):
             if '★' in ln and len(ln.strip()) > 20:
                 recent.append((i, ln.strip()[:150]))
