@@ -1,0 +1,281 @@
+# -*- coding: utf-8 -*-
+"""dream.py — 离线巩固例程（mini-dreaming）
+
+设计原则（照 Anthropic《The components of agent memory》2026-11-06 的实测结论）：
+  1. **只生成候选，不裁决**。固定规则判断"什么值得记"会削弱效果（他们实测：
+     写死"只记录失败"使 Opus 5 的增益 −0.234、Opus 4.7 −0.150）。
+     本脚本因此**不修改任何文件**，只产出一份候选清单，由人或 agent 审后**加注**。
+  2. **拿原始日志当真值**。所有判定都回到 `MANAGER_DETAILED.md` / 台账的**原句**，
+     不基于摘要，避免"记忆里的记忆"。
+  3. **只加注，不改写**。与项目的"历史是资产"纪律一致：发现过期的处理方式是
+     `★ <日期> 追加：已失效…`，不是删除。
+
+输出：`工作区根/_dreams/dream_<YYYYMMDD>.md`（候选清单）
+用法：
+    python dream.py                 # 扫默认清单
+    python dream.py --limit 20      # 每类最多列几行
+
+检测项：
+  D1 近重复段（跨文件）       —— 同一段话在两处以近似措辞出现
+  D2 绝对句                   —— 零余量/只能删/不许/一律/最后手段…（新纪律第 1 条要求必核）
+  D3 数字缺口径               —— 形如 "47 条 / 245 词 / 12 页" 而附近无括号或日期
+  D4 体量与注入层             —— 各文件行数 vs 阈值；BRIEF 顶部表行数（注入层应"小"）
+  D5 未登记的参考页           —— 参考/*.md 未出现在 MOC 里（项目规矩：未登记=未创建）
+
+★ 防告警疲劳（关键机制）：
+  每条候选带一个**稳定 id**（内容哈希，不是行号——行号会漂）。
+  人裁决过的写进 `_dreams/ack.json`，下次跑直接跳过。
+  没有这一步，D2/D3 会每次报同样几十上百条，两轮之后清单就没人看了。
+  ⇒ 清单必须**越跑越短**，剩下的才是新的。
+"""
+import os, re, sys, io, json, hashlib, datetime, itertools
+
+ROOT = r'C:\Users\33087\harness-workspace'
+CAIL = os.path.join(ROOT, 'cail2026')
+
+TARGETS = [
+    os.path.join(CAIL, 'MANAGER_BRIEF.md'),
+    os.path.join(CAIL, 'MANAGER_DETAILED.md'),
+    os.path.join(CAIL, 'REVIEW_LEDGER.md'),
+    os.path.join(CAIL, 'MOC.md'),
+    os.path.join(CAIL, 'AGENTS.md'),
+    os.path.join(CAIL, 'TO_MANAGER_11.md'),
+    os.path.join(ROOT, 'README.md'),
+    os.path.join(ROOT, '素材索引.md'),
+    os.path.join(ROOT, '长期目标与选题口径.md'),
+]
+REF_DIR = os.path.join(CAIL, '参考')
+
+# 体量阈值（超过就提示"该上移/该合并"，不是硬错）
+SIZE_WARN = {'MANAGER_DETAILED.md': 3000, 'REVIEW_LEDGER.md': 260, '参考': 240}
+BRIEF_TOPTABLE_MAX = 40      # 注入层上限：BRIEF 顶部表行数
+
+ABS_PAT = re.compile(r'零余量|只能删|不许(?!说)|一律|最后手段|永远不要|绝对不')
+NUM_PAT = re.compile(r'(\d[\d,]{1,9})\s*(条|次|页|词|行|版|家|个)')
+DATEISH = re.compile(r'\d{4}-\d{2}|（|\(|口径|时点|当时|存量|截至|截至')
+
+ACK_PATH = os.path.join(ROOT, '_dreams', 'ack.json')
+
+
+def load_ack():
+    """读已裁决清单。**失败必须说出来**——静默退回 {} 会让 ack 悄悄失效
+    （与"pandoc 失败也算成功"同一族陷阱：看起来跑了，其实没生效）。"""
+    if not os.path.exists(ACK_PATH):
+        return {}
+    for enc in ('utf-8-sig', 'utf-8', 'gbk'):
+        try:
+            d = json.load(io.open(ACK_PATH, encoding=enc))
+            if not isinstance(d, dict):
+                print('WARN ack.json 不是对象，忽略')
+                return {}
+            return d
+        except Exception as e:
+            last = e
+            continue
+    print('WARN ack.json 读不了（%s），本轮按"无 ack"跑 —— 请修好它，否则清单不会变短' % last)
+    return {}
+
+
+def cid(text):
+    """稳定 id：归一化内容的前 12 位 sha1。行号会漂，内容不会。"""
+    return hashlib.sha1(normalize(text).encode('utf-8')).hexdigest()[:12]
+
+
+def read(p):
+    try:
+        return io.open(p, encoding='utf-8').read()
+    except Exception:
+        return ''
+
+
+def lines_of(p):
+    return read(p).splitlines()
+
+
+def normalize(t):
+    t = re.sub(r'[`*_>#|]', '', t)
+    t = re.sub(r'\s+', '', t)
+    return t
+
+
+def paras(text, minlen=60):
+    out = []
+    for p in re.split(r'\n\s*\n', text):
+        n = normalize(p)
+        if len(n) >= minlen:
+            out.append((n, p.strip().replace('\n', ' ')[:110]))
+    return out
+
+
+def jacc(a, b):
+    A, B = set(a), set(b)
+    if not A or not B:
+        return 0.0
+    return len(A & B) / len(A | B)
+
+
+def main():
+    limit = 20
+    if '--limit' in sys.argv:
+        limit = int(sys.argv[sys.argv.index('--limit') + 1])
+    if '--limit' in sys.argv and len(sys.argv) > sys.argv.index('--limit') + 1:
+        pass
+    limit = 20 if '--limit' not in sys.argv else int(sys.argv[sys.argv.index('--limit') + 1])
+
+    rep = []
+    stat = []
+    ack = load_ack()
+    n_ack_hit = [0]
+
+    def ack_skip(kind, text):
+        """已裁决过就跳过，并计数。"""
+        if cid(text) in ack.get(kind, []):
+            n_ack_hit[0] += 1
+            return True
+        return False
+
+    # ---------- D1 近重复段（跨文件） ----------
+    pool = []
+    for p in TARGETS:
+        for n, prev in paras(read(p)):
+            pool.append((os.path.basename(p), n, prev))
+    d1 = []
+    seen = set()
+    for (fa, na, pa), (fb, nb, pb) in itertools.combinations(pool, 2):
+        if fa == fb:
+            continue
+        if abs(len(na) - len(nb)) > max(len(na), len(nb)) * 0.4:
+            continue
+        j = jacc(na, nb)
+        if j >= 0.85:
+            key = (min(na, nb)[:40])
+            if key in seen:
+                continue
+            seen.add(key)
+            if ack_skip('D1', pa):
+                continue
+            d1.append((j, fa, pa, fb, pb, cid(pa)))
+    d1.sort(reverse=True)
+    stat.append('D1 近重复段：%d 对' % len(d1))
+
+    # ---------- D2 绝对句 ----------
+    d2 = []
+    for p in TARGETS:
+        for i, ln in enumerate(lines_of(p), 1):
+            if ABS_PAT.search(ln):
+                if ack_skip('D2', ln.strip()):
+                    continue
+                d2.append((os.path.basename(p), i, ln.strip()[:120], cid(ln.strip())))
+    stat.append('D2 绝对句：%d 处' % len(d2))
+
+    # ---------- D3 数字缺口径 ----------
+    d3 = []
+    for p in TARGETS:
+        for i, ln in enumerate(lines_of(p), 1):
+            for m in NUM_PAT.finditer(ln):
+                s, e = m.start(), m.end()
+                ctx = ln[max(0, s - 40):min(len(ln), e + 40)]
+                if not DATEISH.search(ctx):
+                    if ack_skip('D3', ln.strip()):
+                        break
+                    d3.append((os.path.basename(p), i, m.group(0).strip(), ln.strip()[:100], cid(ln.strip())))
+                    break
+    stat.append('D3 数字缺口径：%d 处（噪声高，只作候选）' % len(d3))
+
+    # ---------- D4 体量与注入层 ----------
+    d4 = []
+    for p in TARGETS + [REF_DIR]:
+        name = os.path.basename(p) or '参考'
+        if os.path.isdir(p):
+            fs = [f for f in os.listdir(p) if f.endswith('.md')]
+            n = len(fs)
+            if n > SIZE_WARN.get('参考', 10**9):
+                d4.append(('参考/', '%d 个 md' % n, '超过 %d → 考虑合并/建主题页' % SIZE_WARN['参考']))
+            continue
+        n = len(lines_of(p))
+        lim = SIZE_WARN.get(name)
+        if lim and n > lim:
+            d4.append((name, '%d 行' % n, '超过 %d → 该上移/合并' % lim))
+    # BRIEF 顶部表行数
+    brief = lines_of(TARGETS[0])
+    top = 0
+    for ln in brief:
+        if ln.startswith('|'):
+            top += 1
+        elif top > 0 and ln.strip() == '':
+            continue
+        elif top > 0:
+            break
+    if top > BRIEF_TOPTABLE_MAX:
+        d4.append(('MANAGER_BRIEF.md', '顶部表 %d 行' % top, '注入层上限 %d → 该瘦身（超出的上移、只留指针）' % BRIEF_TOPTABLE_MAX))
+    stat.append('D4 体量告警：%d 条（BRIEF 顶部表 %d 行 / 上限 %d）' % (len(d4), top, BRIEF_TOPTABLE_MAX))
+
+    # ---------- D5 未登记的参考页 ----------
+    moc = read(os.path.join(CAIL, 'MOC.md'))
+    d5 = []
+    if os.path.isdir(REF_DIR):
+        for f in sorted(os.listdir(REF_DIR)):
+            if not f.endswith('.md'):
+                continue
+            stem = os.path.splitext(f)[0]
+            if stem not in moc:
+                d5.append(f)
+    stat.append('D5 未在 MOC 登记的参考页：%d 个' % len(d5))
+
+    # ---------- 写报告 ----------
+    today = datetime.date.today().strftime('%Y%m%d')
+    outdir = os.path.join(ROOT, '_dreams')
+    os.makedirs(outdir, exist_ok=True)
+    out = os.path.join(outdir, 'dream_%s.md' % today)
+    w = []
+    w.append('# dream_%s · 离线巩固候选清单\n' % today)
+    w.append('> **本文件只列候选，不做裁决、不改任何文件。**')
+    w.append('> 处理方式：逐条判断 → 该改的改**源文件** → 需要留痕的**加注**（`★ <日期> 追加：…`），**不要删历史**。')
+    w.append('> 设计依据：Anthropic《The components of agent memory》2026-11-06（固定规则判断显著性会削弱效果，故本脚本只给候选）。\n')
+    w.append('## 0 汇总\n')
+    for s in stat:
+        w.append('- ' + s)
+    w.append('- **已裁决跳过：%d 条**（`_dreams/ack.json`）' % n_ack_hit[0])
+    w.append('')
+    w.append('### 怎么裁决（重要）\n')
+    w.append('- 判断「这条**是对的**，不用改」 ⇒ 把它的 `id` 加进 `_dreams/ack.json` 对应的 `D1/D2/D3` 数组，**以后不再报**。')
+    w.append('- 判断「这条**该改**」 ⇒ 改**源文件**；需要留痕的加注 `★ <日期> 追加：…`，**不要删历史**。')
+    w.append('- 清单必须**越跑越短**。若连续两轮都是几十上百条，说明没人裁决 —— 那 dream 就等于没做。\n')
+
+    if d1:
+        w.append('## D1 近重复段（跨文件，Jaccard ≥ 0.85）\n')
+        for j, fa, pa, fb, pb, k in d1[:limit]:
+            w.append('- **%.2f** `%s` ↔ `%s`  `id=%s`' % (j, fa, fb, k))
+            w.append('    - %s' % pa)
+            w.append('    - %s' % pb)
+        w.append('')
+    if d2:
+        w.append('## D2 绝对句（新纪律第 1 条：必核"这条在防谁"）\n')
+        for fa, i, ln, k in d2[:limit]:
+            w.append('- `%s:%d` `id=%s` %s' % (fa, i, k, ln))
+        w.append('')
+    if d3:
+        w.append('## D3 数字缺口径（候选，噪声高）\n')
+        w.append('> 判断标准：这个数字**有没有写明"什么口径、什么时候的"**。写着的不动。\n')
+        for fa, i, tok, ln, k in d3[:limit]:
+            w.append('- `%s:%d` `id=%s` **%s** — %s' % (fa, i, k, tok, ln))
+        w.append('')
+    if d4:
+        w.append('## D4 体量与注入层\n')
+        for name, val, hint in d4:
+            w.append('- `%s` %s —— %s' % (name, val, hint))
+        w.append('')
+    if d5:
+        w.append('## D5 未在 MOC 登记的参考页（项目规矩：未登记 = 未创建）\n')
+        for f in d5[:limit]:
+            w.append('- `参考/%s`' % f)
+        w.append('')
+
+    io.open(out, 'w', encoding='utf-8').write('\n'.join(w) + '\n')
+    print('dream -> %s' % out)
+    for s in stat:
+        print('  ' + s)
+
+
+if __name__ == '__main__':
+    main()
