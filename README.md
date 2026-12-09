@@ -24,6 +24,20 @@
 > 命令（`init` / `start` / `done` / `check`）是**可选脚手架**——想手动填格式、想查漏时才用。
 ---
 
+## 理论依据
+
+这套东西不是凭空设计的。主要参考：
+
+- **Anthropic Engineering, *The components of agent memory*（Lance Martin, 2026-11-06）** —
+  https://www.anthropic.com/research/components-of-agent-memory
+  四层结构（transcripts / memory notes / representations / injected context）、**离线巩固（dreaming）**、
+  以及三条我们会直接引用的实测：**无差别记录会反噬**（413 个文件换 1 个进度点）、
+  **固定规则会削弱判断**（写死"只记失败"使增益变成负）、**注入层必须小**（长指令降低遵从度）。
+  本仓库的 `dream.py` 与"注入头"设计直接来自这三条。
+- 至于**哪些是真的对应、哪些只是借了个词**，以及我们照着做时判错了哪几处，
+  写在 `DREAM与回滚.md` 里——**那一节比这一节有用**。
+
+---
 ## 零、可选：让 agent 定期"离线整理"一下（`dream.py`，12-09 新增）
 
 **这一节完全可以跳过**——不跑它，三层记忆照样工作。它的作用只有一个：

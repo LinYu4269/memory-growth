@@ -35,7 +35,7 @@ LOG_DIR = Path("工作日志")
 HANDOFF_DIR = Path("交接件")
 COPY_ITEMS = [
     "README.md", "为什么.md", "AGENTS.md", "交接协议.md", "工作日志模板.md",
-    "失败记录.md", "免责与边界.md", "LICENSE", "doctor.py", "handoff.py",
+    "失败记录.md", "免责与边界.md", "粘贴给客户端的系统提示词.md", "LICENSE", "doctor.py", "handoff.py",
     "MEMORY", "demo",
 ]
 FIELD_NOW = "现在在干什么"
@@ -149,6 +149,7 @@ def cmd_init(argv):
         shutil.copy2(KIT / "AGENTS-mini.md", target / "AGENTS.md")
         (target / "MEMORY").mkdir(exist_ok=True)
         write_atomic(target / "MEMORY" / "BRIEF.md", BRIEF_MINI)
+        shutil.copy2(KIT / "粘贴给客户端的系统提示词.md", target / "粘贴给客户端的系统提示词.md")
         for tool in ("doctor.py", "handoff.py"):
             src = HERE / tool if (HERE / tool).exists() else KIT / tool
             shutil.copy2(src, target / tool)
@@ -372,6 +373,14 @@ BRIEF_MINI = """# MEMORY/BRIEF.md · 活状态（只装"当下"，别往里塞�
 | 现在在干什么 | （还没开始） |
 | 卡在哪 / 等谁 | 无 |
 | 下一步（按序） | （待定） |
+
+## ⚠ 避坑（**≤3 行**，只放"再犯一次就出事"的）
+
+> 这一节是给**下一次开局的你**看的。`失败记录.md` 会越来越长，**没人会去读它**；
+> 所以每次收工，从里面挑**最会咬人的一条**搬到这儿，写一句话，换掉旧的。
+
+- `<<例：改带复选框的清单前，先数一遍 '^- [ ]' 有几条——上次有一项被挤进标题行，工具看不见，人眼也漏了>>`
+- `<<例：读"活数字"要锁定到那一行，不能全文搜第一个匹配——上次抓到的是两周前的旧值>>`
 
 ## 指针
 
